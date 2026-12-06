@@ -222,11 +222,22 @@ async function reviewApplication(applicationId, reviewerId, decision, notes, rej
     include: { user: true },
   });
 
-  // Optional Redis cache (requireKyc uses DB as source of truth)
-  if (decision === 'APPROVED' && global.redis) {
-    try {
-      await global.redis.set(`kyc:approved:${app.userId}`, '1', 'EX', 60 * 60 * 24 * 365);
-    } catch (e) { /* non-critical */ }
+  // Activate client only after admin KYC approval
+  if (decision === 'APPROVED') {
+    await prisma.user.update({
+      where: { id: app.userId },
+      data: { status: 'active' },
+    }).catch(() => null);
+    if (global.redis) {
+      try {
+        await global.redis.set(`kyc:approved:${app.userId}`, '1', 'EX', 60 * 60 * 24 * 365);
+      } catch (e) { /* non-critical */ }
+    }
+  } else if (decision === 'REJECTED' || decision === 'REQUIRES_DOCS') {
+    await prisma.user.update({
+      where: { id: app.userId },
+      data: { status: 'pending_kyc' },
+    }).catch(() => null);
   }
 
   if (decision === 'APPROVED' || decision === 'REJECTED') {

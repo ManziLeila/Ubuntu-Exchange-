@@ -205,10 +205,22 @@ async function resetPassword(token, newPassword, requestId) {
 async function verifyEmail(userId, otpId, code) {
   await otpService.verifyOtp(userId, otpId, code, 'email_verify');
 
+  const existing = await prisma.user.findUnique({ where: { id: userId } });
+  // Clients stay pending_kyc until admin approves KYC; staff/agents can go active
+  const nextStatus = existing?.role === 'client' ? 'pending_kyc' : 'active';
+
   const user = await prisma.user.update({
     where: { id: userId },
-    data: { status: 'active' },
+    data: { status: nextStatus },
   });
+
+  if (user.role === 'client') {
+    await prisma.kycApplication.upsert({
+      where: { userId: user.id },
+      create: { userId: user.id, status: 'PENDING' },
+      update: {},
+    });
+  }
 
   // Send welcome email now that account is verified
   await notifQueue.add('send_email', {
@@ -218,7 +230,7 @@ async function verifyEmail(userId, otpId, code) {
     idempotency_key: `welcome_${user.id}`,
   });
 
-  logger.info({ msg: 'Email verified', userId });
+  logger.info({ msg: 'Email verified', userId, status: nextStatus });
   return sanitizeUser(user);
 }
 
@@ -273,13 +285,35 @@ async function googleAuth(idToken, requestId) {
     throw err;
   }
 
-  // Find existing user by googleId or email
+  // Find existing user by googleId or email (ignore soft-deleted rows)
   let user = await prisma.user.findFirst({
-    where: { OR: [{ googleId }, { email }] },
+    where: {
+      OR: [{ googleId }, { email }],
+      status: { not: 'deleted' },
+    },
   });
   let isNewUser = false;
 
+  // If a soft-deleted row still holds this googleId, free it so re-registration works
+  if (googleId) {
+    const deletedHit = await prisma.user.findFirst({
+      where: { googleId, status: 'deleted' },
+      select: { id: true },
+    });
+    if (deletedHit) {
+      await prisma.user.update({
+        where: { id: deletedHit.id },
+        data: { googleId: null },
+      });
+    }
+  }
+
   if (user) {
+    if (user.status === 'suspended') {
+      const err = new Error('Account suspended');
+      err.status = 403;
+      throw err;
+    }
     // Link googleId if they previously registered with email
     if (!user.googleId) {
       user = await prisma.user.update({
@@ -287,18 +321,26 @@ async function googleAuth(idToken, requestId) {
         data: { googleId },
       });
     }
-    if (user.status === 'suspended' || user.status === 'deleted') {
-      const err = new Error(user.status === 'deleted' ? 'Account no longer exists' : 'Account suspended');
-      err.status = 403;
-      throw err;
+    // Existing client without KYC approval must stay pending_kyc
+    if (user.role === 'client' && user.status === 'active') {
+      const kycRow = await prisma.kycApplication.findUnique({
+        where: { userId: user.id },
+        select: { status: true },
+      });
+      if (!kycRow || kycRow.status !== 'APPROVED') {
+        user = await prisma.user.update({
+          where: { id: user.id },
+          data: { status: 'pending_kyc' },
+        });
+      }
     }
   } else {
-    // New Google user: email is verified by Google so account can sign in,
-    // but they remain ungated for transfers until admin approves KYC.
+    // New Google user (including previously removed accounts re-registering):
+    // can sign in, but is pending_kyc until admin approves.
     isNewUser = true;
     user = await prisma.$transaction(async (tx) => {
       const u = await tx.user.create({
-        data: { email, name, googleId, role: 'client', status: 'active' },
+        data: { email, name, googleId, role: 'client', status: 'pending_kyc' },
       });
       await tx.clientWallet.create({ data: { userId: u.id, currency: 'RWF' } });
       await tx.kycApplication.create({
@@ -321,7 +363,7 @@ async function googleAuth(idToken, requestId) {
       idempotency_key: `welcome_${user.id}`,
     });
 
-    logger.info({ msg: 'User registered via Google (KYC pending)', userId: user.id, requestId });
+    logger.info({ msg: 'User registered via Google (pending_kyc)', userId: user.id, requestId });
   }
 
   const kyc = await prisma.kycApplication.findUnique({

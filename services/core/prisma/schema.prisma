@@ -13,7 +13,7 @@ model User {
   email        String   @unique
   name         String
   role         String   @default("client")   // client | agent | admin | ceo | finance | mlro | ops | tech
-  status       String   @default("active")   // active | suspended | pending | deleted
+  status       String   @default("active")   // active | suspended | pending | pending_kyc | deleted
   country      String?
   msisdn       String?  // E.164 format
   passwordHash String?
