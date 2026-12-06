@@ -74,8 +74,8 @@ async function refreshRailHealthFromTransfers() {
       sampleSize: s.total,
       recommendation:
         successRate < 98.5
-          ? 'Investigate rail incidents; do not auto-switch routes — Ops must approve.'
-          : 'Within Master Plan payout-success target band (≥98.5%).',
+          ? 'Payout success is below target — review rail incidents.'
+          : 'Payout success is within the expected range.',
     });
   }
 

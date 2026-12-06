@@ -25,8 +25,7 @@ router.get('/overview', authorize(...STAFF), async (req, res, next) => {
       settlement.settlementKpis(),
     ]);
     res.json({
-      programme: 'Ubuntu Intelligence™',
-      sequence: 'Settlement first → Compliance → Payment → Fraud shadow → Financial',
+      programme: 'Operations Centre',
       agents,
       scorecard,
       settlementKpis,

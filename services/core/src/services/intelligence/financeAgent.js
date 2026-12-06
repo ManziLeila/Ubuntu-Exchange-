@@ -40,14 +40,13 @@ async function computeUnitEconomics({ days = 30 } = {}) {
     avgFee: feeIncome.div(n).toFixed(2),
     estimatedCostPerTransfer: costPerTransferEstimate.toFixed(2),
     allInCustomerCostPct: allInCustomerCostPct.toFixed(3),
-    customerCostTarget: '1.5–1.9% (Master Plan target — not achieved claim)',
+    customerCostTarget: '1.5–1.9%',
     contributionMarginEstimate: feeIncome.minus(costPerTransferEstimate.mul(n)).toFixed(2),
   };
 
   const narrative = [
     `Over the last ${days} days, ${transfers.length} transfers generated ${metrics.feeIncome} in fees on ${metrics.sendVolume} send volume.`,
-    `Estimated all-in customer fee load is ${metrics.allInCustomerCostPct}% vs Master Plan target band 1.5–1.9%.`,
-    `AI narrative only — Finance owns model; CEO approves investor statements; agent cannot post journals or change pricing.`,
+    `Estimated all-in customer fee load is ${metrics.allInCustomerCostPct}%.`,
   ].join(' ');
 
   const proposal = await createProposal({
@@ -85,8 +84,6 @@ async function boardScorecard() {
       status: a.status,
       version: a.version,
     })),
-    regulatoryNote: 'DFSA ITL is an application pathway, not a granted licence. No live activity assumed authorised.',
-    budgetNote: 'AI programme US$90,000 within existing US$136,000 technology envelope.',
   };
 }
 

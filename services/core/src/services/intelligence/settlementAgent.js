@@ -173,8 +173,6 @@ async function settlementKpis() {
     openExceptions: openEx,
     completedTransfers: transfersCompleted,
     autoMatchCoveragePct: Number(autoMatchCoverage.toFixed(2)),
-    precisionTarget: '≥99.5% before operational reliance',
-    note: 'Targets from Master Plan — not claimed as achieved results',
   };
 }
 
