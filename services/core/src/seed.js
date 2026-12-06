@@ -19,7 +19,7 @@ async function main() {
 
   const client = await prisma.user.upsert({
     where: { email: 'client@demo.com' },
-    update: {},
+    update: { passwordHash: clientHash, status: 'active', loginAttempts: 0, lockedUntil: null },
     create: {
       email: 'client@demo.com',
       name: 'Alice Uwase',
@@ -38,7 +38,7 @@ async function main() {
 
   const agent = await prisma.user.upsert({
     where: { email: 'agent@demo.com' },
-    update: {},
+    update: { passwordHash: agentHash, status: 'active', loginAttempts: 0, lockedUntil: null },
     create: {
       email: 'agent@demo.com',
       name: 'John Agente',
@@ -69,7 +69,7 @@ async function main() {
 
   const admin = await prisma.user.upsert({
     where: { email: 'admin@demo.com' },
-    update: {},
+    update: { passwordHash: adminHash, status: 'active', loginAttempts: 0, lockedUntil: null },
     create: {
       email: 'admin@demo.com',
       name: 'Admin User',
@@ -80,6 +80,43 @@ async function main() {
   });
   console.log('✅ admin@demo.com — Admin@12345');
 
+  // Primary local admin (password login) — assigns roles after Google sign-in
+  const ubuntuAdmin = await prisma.user.upsert({
+    where: { email: 'admin@ubuntu.com' },
+    update: { passwordHash: adminHash, status: 'active', role: 'admin', name: 'Ubuntu Admin', loginAttempts: 0, lockedUntil: null },
+    create: {
+      email: 'admin@ubuntu.com',
+      name: 'Ubuntu Admin',
+      role: 'admin',
+      country: 'RW',
+      passwordHash: adminHash,
+    },
+  });
+  console.log('✅ admin@ubuntu.com — Admin@12345');
+
+  // ── 1b. Ubuntu Intelligence staff roles (Master Plan accountability) ───────
+  const staffRoles = [
+    { email: 'ceo@demo.com', name: 'Ngiriyeze Mudeyi Abdoul', role: 'ceo', password: 'Ceo@12345' },
+    { email: 'finance@demo.com', name: 'Teddy Mushesharugo', role: 'finance', password: 'Finance@12345' },
+    { email: 'mlro@demo.com', name: 'Nice Arlene Rugolirwera', role: 'mlro', password: 'Mlro@12345' },
+    { email: 'ops@demo.com', name: 'Mudeyi Acquite', role: 'ops', password: 'Ops@12345' },
+    { email: 'tech@demo.com', name: 'Shema Abdul-Qhadri', role: 'tech', password: 'Tech@12345' },
+  ];
+  for (const s of staffRoles) {
+    const hash = await bcrypt.hash(s.password, 12);
+    await prisma.user.upsert({
+      where: { email: s.email },
+      update: { passwordHash: hash, status: 'active', role: s.role, name: s.name, loginAttempts: 0, lockedUntil: null },
+      create: {
+        email: s.email,
+        name: s.name,
+        role: s.role,
+        country: 'RW',
+        passwordHash: hash,
+      },
+    });
+    console.log(`✅ ${s.email} — ${s.password} (${s.role})`);
+  }
 
   // ── 2. Legacy agents (kept from v1) ────────────────────────────────────────
   const agentRW = await prisma.user.upsert({
@@ -205,6 +242,78 @@ async function main() {
   }
   console.log(`✅ SystemConfig: ${configs.length} entries`);
 
+  // ── 6b. Ubuntu Intelligence registry, ledger accounts, KPIs, AED corridor ──
+  const intelligenceConfigs = [
+    { key: 'intelligence.kill_switch', value: 'false', category: 'intelligence', description: 'Global AI kill switch' },
+    { key: 'intelligence.settlement.first', value: 'true', category: 'intelligence', description: 'Settlement Intelligence is first-release agent' },
+    { key: 'intelligence.principal_model', value: 'Model_A_UIE_principal', category: 'intelligence', description: 'Primary UAE principal model pending Board confirmation' },
+    { key: 'intelligence.ai_budget_usd', value: '90000', category: 'intelligence', description: 'AI sub-allocation within $136k technology envelope' },
+    { key: 'corridor.primary', value: 'AED_RWF', category: 'general', description: 'Master Plan primary corridor UAE→Rwanda' },
+  ];
+  for (const cfg of intelligenceConfigs) {
+    await prisma.systemConfig.upsert({
+      where: { key: cfg.key },
+      update: {},
+      create: { ...cfg, updatedBy: admin.id },
+    });
+  }
+
+  try {
+    const { seedRegistry } = require('./services/intelligence/modelRegistry');
+    const { ensureDefaultAccounts } = require('./services/intelligence/journalService');
+    await seedRegistry();
+    await ensureDefaultAccounts();
+    console.log('✅ Ubuntu Intelligence: agent registry + ledger accounts');
+  } catch (err) {
+    console.warn('⚠️  Intelligence seed skipped (run after migrate):', err.message);
+  }
+
+  const aedRate = await prisma.forexRate.findFirst({ where: { corridor: 'AED_RWF' }, orderBy: { fetchedAt: 'desc' } });
+  if (!aedRate) {
+    await prisma.forexRate.create({
+      data: {
+        corridor: 'AED_RWF',
+        fromCcy: 'AED',
+        toCcy: 'RWF',
+        midRate: 360,
+        spreadPct: 0.02,
+        clientRate: 352.8,
+        fetchedAt: new Date(),
+      },
+    });
+    console.log('✅ Rate: AED_RWF (UAE→Rwanda corridor)');
+  }
+
+  await prisma.platformAccount.upsert({
+    where: { currency: 'AED' },
+    update: {},
+    create: {
+      currency: 'AED',
+      country: 'AE',
+      type: 'collection',
+      label: 'UAE Collection Pool',
+      balance: 500000,
+      alertThreshold: 50000,
+    },
+  });
+
+  const kpiSeeds = [
+    { kpiKey: 'reconciliation_precision', label: 'Reconciliation precision', target: '≥99.5%', unit: 'pct' },
+    { kpiKey: 'auto_match_coverage', label: 'Auto-match coverage', target: '≥85%', unit: 'pct' },
+    { kpiKey: 'payout_success', label: 'Payout success', target: '≥98.5%', unit: 'pct' },
+    { kpiKey: 'all_in_customer_cost', label: 'All-in customer cost', target: '1.5–1.9%', unit: 'pct' },
+    { kpiKey: 'critical_control_breach', label: 'Critical control breach', target: '0', unit: 'count' },
+  ];
+  for (const k of kpiSeeds) {
+    const exists = await prisma.pilotKpiSnapshot.findFirst({ where: { kpiKey: k.kpiKey } });
+    if (!exists) {
+      await prisma.pilotKpiSnapshot.create({
+        data: { ...k, measured: null, notes: 'Master Plan proposed target — not an achieved result' },
+      });
+    }
+  }
+  console.log('✅ Pilot KPI target snapshots');
+
   // ── 7. Demo KYC application (APPROVED) for client@demo.com ─────────────────
   await prisma.kycApplication.upsert({
     where: { userId: client.id },
@@ -302,7 +411,13 @@ async function main() {
   console.log('  Demo accounts:');
   console.log('    client@demo.com   / Client@12345');
   console.log('    agent@demo.com    / Agent@12345');
+  console.log('    admin@ubuntu.com  / Admin@12345  (primary local admin — assign roles)');
   console.log('    admin@demo.com    / Admin@12345  (full admin + compliance + system access)');
+  console.log('    ceo@demo.com      / Ceo@12345');
+  console.log('    finance@demo.com  / Finance@12345');
+  console.log('    mlro@demo.com     / Mlro@12345');
+  console.log('    ops@demo.com      / Ops@12345');
+  console.log('    tech@demo.com     / Tech@12345');
   console.log('\n  Legacy accounts:');
   console.log('    admin@globaltransact.com          (unchanged)');
   console.log('    agent.kigali@globaltransact.com   / Agent@Kigali2024!');

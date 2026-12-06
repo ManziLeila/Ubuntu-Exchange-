@@ -53,7 +53,22 @@ const ROLES = {
   CLIENT: 'client',
   AGENT: 'agent',
   ADMIN: 'admin',
+  CEO: 'ceo',
+  FINANCE: 'finance',
+  MLRO: 'mlro',
+  OPS: 'ops',
+  TECH: 'tech',
 };
+
+/** Staff roles that may access Ubuntu Intelligence surfaces */
+const INTELLIGENCE_ROLES = [
+  ROLES.ADMIN,
+  ROLES.CEO,
+  ROLES.FINANCE,
+  ROLES.MLRO,
+  ROLES.OPS,
+  ROLES.TECH,
+];
 
 /**
  * Middleware: require approved KYC before allowing sensitive operations.
@@ -72,4 +87,4 @@ function requireKyc(req, res, next) {
   }).catch(() => next()); // fail open — KYC check is best-effort
 }
 
-module.exports = { authenticate, authorize, authenticateService, ROLES, requireKyc };
+module.exports = { authenticate, authorize, authenticateService, ROLES, INTELLIGENCE_ROLES, requireKyc };

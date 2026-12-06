@@ -40,6 +40,7 @@ const reportRoutes = require('./routes/reports');
 const agentRoutes = require('./routes/agent');
 const superAdminRoutes = require('./routes/superadmin');
 const webhookRoutes = require('./routes/webhooks');
+const intelligenceRoutes = require('./routes/intelligence');
 const prisma = require('./utils/prisma');
 const logger = require('./utils/logger');
 const { getCorsOriginOption } = require('./utils/corsConfig');
@@ -110,6 +111,7 @@ app.use('/api/v1/fraud', fraudRoutes);
 app.use('/api/v1/reports', reportRoutes);
 app.use('/api/v1/agent', agentRoutes);
 app.use('/api/v1/super', superAdminRoutes);
+app.use('/api/v1/intelligence', intelligenceRoutes);
 
 // ── Webhook callbacks (authenticated by service JWT) ─────────────────────────
 app.use('/webhooks', webhookRoutes);

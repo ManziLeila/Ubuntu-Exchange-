@@ -12,7 +12,7 @@ model User {
   id           String   @id @default(uuid())
   email        String   @unique
   name         String
-  role         String   @default("client")   // client | agent | admin
+  role         String   @default("client")   // client | agent | admin | ceo | finance | mlro | ops | tech
   status       String   @default("active")   // active | suspended | pending
   country      String?
   msisdn       String?  // E.164 format
@@ -474,4 +474,204 @@ model Report {
   createdAt    DateTime  @default(now())
   completedAt  DateTime?
   updatedAt    DateTime  @updatedAt
+}
+
+// ── Ubuntu Intelligence™ — Canonical Event Stream ─────────────────────────────
+// Every lifecycle event for a remittance (eKYC, quote, collection, FX, payout…)
+model TransactionEvent {
+  id            String   @id @default(uuid())
+  transferId    String?  // UIE internal transfer UUID when known
+  urc           String?  // human-facing correlation
+  eventType     String
+  // quote_issued | transfer_initiated | funds_received | screening_passed | screening_flagged
+  // pending_approval | approved | rejected | payout_initiated | payout_confirmed
+  // payout_failed | refunded | settled | exception_opened | exception_resolved
+  // kyc_submitted | kyc_approved | aml_cleared | aml_flagged | fraud_alerted
+  sourceSystem  String   // core | momo | airtel | collection_partner | blockchain | ai_agent | manual
+  sourceRef     String?
+  correlationId String?
+  actorId       String?
+  actorRole     String?
+  amount        Decimal? @db.Decimal(15, 2)
+  currency      String?
+  payload       Json?
+  evidencePtr   String?  // pointer to evidence blob / doc / log
+  schemaVersion String   @default("1.0")
+  createdAt     DateTime @default(now())
+
+  @@index([transferId, createdAt])
+  @@index([urc])
+  @@index([eventType, createdAt])
+  @@index([correlationId])
+}
+
+// ── Double-entry Journal (authoritative financial ledger) ─────────────────────
+model LedgerAccount {
+  id        String   @id @default(uuid())
+  code      String   @unique  // e.g. CASH_COLLECTION_AED, PAYOUT_MTN_RWF, FEES_INCOME
+  name      String
+  type      String   // asset | liability | equity | income | expense
+  currency  String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  lines JournalLine[]
+}
+
+model JournalEntry {
+  id          String   @id @default(uuid())
+  transferId  String?
+  urc         String?
+  memo        String
+  source      String   @default("system")  // system | finance | ops — NEVER ai_agent
+  postedBy    String?
+  postedAt    DateTime @default(now())
+  createdAt   DateTime @default(now())
+
+  lines JournalLine[]
+
+  @@index([transferId])
+  @@index([urc])
+}
+
+model JournalLine {
+  id        String   @id @default(uuid())
+  entryId   String
+  accountId String
+  direction String   // debit | credit
+  amount    Decimal  @db.Decimal(15, 2)
+  currency  String
+  createdAt DateTime @default(now())
+
+  entry   JournalEntry  @relation(fields: [entryId], references: [id])
+  account LedgerAccount @relation(fields: [accountId], references: [id])
+
+  @@index([accountId])
+}
+
+// ── Settlement Intelligence (A1) ──────────────────────────────────────────────
+model SettlementMatch {
+  id              String   @id @default(uuid())
+  transferId      String?
+  urc             String?
+  collectionRef   String?
+  ledgerEntryId   String?
+  payoutRef       String?
+  blockchainRef   String?
+  matchType       String   @default("exact")  // exact | fuzzy_proposed
+  confidence      Decimal  @default(1) @db.Decimal(5, 4)
+  status          String   @default("PROPOSED")
+  // PROPOSED | ACCEPTED | REJECTED | SUPERSEDED
+  evidence        Json?
+  reviewedBy      String?
+  reviewedAt      DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([status, createdAt])
+  @@index([urc])
+  @@index([transferId])
+}
+
+model SettlementException {
+  id           String   @id @default(uuid())
+  transferId   String?
+  urc          String?
+  breakType    String
+  // missing_collection | missing_payout | missing_ledger | amount_mismatch
+  // duplicate | delayed | blockchain_mismatch
+  severity     String   @default("MEDIUM")  // LOW | MEDIUM | HIGH | CRITICAL
+  status       String   @default("OPEN")
+  // OPEN | INVESTIGATING | RESOLVED | WRITTEN_OFF
+  details      Json?
+  assignedTo   String?
+  resolvedBy   String?
+  resolution   String?
+  resolvedAt   DateTime?
+  openedAt     DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([status, openedAt])
+  @@index([breakType])
+}
+
+model BlockchainMapping {
+  id           String   @id @default(uuid())
+  transferId   String?
+  urc          String?
+  chainRef     String   // hash / explorer id (supplementary — not fund movement)
+  mappingType  String   @default("audit")  // audit | reconciliation
+  payload      Json?
+  createdAt    DateTime @default(now())
+
+  @@index([urc])
+  @@index([transferId])
+}
+
+// ── Payment Intelligence (A3) — rail health samples ───────────────────────────
+model RailHealthSample {
+  id              String   @id @default(uuid())
+  rail            String   // momo | airtel | collection_partner | bank
+  metric          String   // latency_ms | uptime | callback_complete | payout_success
+  value           Decimal  @db.Decimal(15, 4)
+  windowStart     DateTime
+  windowEnd       DateTime
+  sampleCount     Int      @default(1)
+  metadata        Json?
+  createdAt       DateTime @default(now())
+
+  @@index([rail, metric, createdAt])
+}
+
+// ── AI Model Registry & Kill Switch ───────────────────────────────────────────
+model AiModelRegistry {
+  id           String   @id @default(uuid())
+  agentCode    String   // A1 | A2 | A3 | A4 | A5
+  name         String
+  version      String
+  status       String   @default("active")  // active | shadow | disabled | killed
+  description  String?
+  prohibitions Json?    // documented prohibited actions
+  config       Json?
+  validatedAt  DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([agentCode, version])
+}
+
+model AiProposal {
+  id          String   @id @default(uuid())
+  agentCode   String
+  entityType  String   // transfer | kyc | fraud_alert | settlement_exception | report
+  entityId    String?
+  proposalType String  // match | case_summary | route_recommend | fraud_score | finance_narrative
+  confidence  Decimal? @db.Decimal(5, 4)
+  payload     Json
+  status      String   @default("PENDING")
+  // PENDING | ACCEPTED | REJECTED | SUPERSEDED | EXPIRED
+  reviewedBy  String?
+  reviewedAt  DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([agentCode, status])
+  @@index([entityType, entityId])
+}
+
+// ── Pilot KPI snapshots (targets vs measured) ─────────────────────────────────
+model PilotKpiSnapshot {
+  id          String   @id @default(uuid())
+  kpiKey      String
+  label       String
+  target      String?
+  measured    String?
+  unit        String?
+  periodStart DateTime?
+  periodEnd   DateTime?
+  notes       String?
+  createdAt   DateTime @default(now())
+
+  @@index([kpiKey, createdAt])
 }

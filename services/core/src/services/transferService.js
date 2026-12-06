@@ -195,6 +195,33 @@ async function initiateTransfer(senderId, data, requestId) {
   }
 
   logger.info({ msg: 'Transfer initiated', transferId: transfer.id, urc: transfer.urc, requestId });
+
+  try {
+    const { emitEvent } = require('./intelligence/canonicalEventService');
+    await emitEvent({
+      transferId: transfer.id,
+      urc: transfer.urc,
+      eventType: 'transfer_initiated',
+      sourceSystem: 'core',
+      actorId: senderId,
+      actorRole: sender.role,
+      amount: sendAmt,
+      currency: sendCurrency,
+      payload: { corridor, fundingMethod, payoutMethod, status: transfer.status },
+    });
+    if (transfer.status === 'PENDING_APPROVAL') {
+      await emitEvent({
+        transferId: transfer.id,
+        urc: transfer.urc,
+        eventType: 'pending_approval',
+        sourceSystem: 'core',
+        actorId: senderId,
+        amount: sendAmt,
+        currency: sendCurrency,
+      });
+    }
+  } catch (_) { /* non-critical */ }
+
   return transfer;
 }
 
@@ -262,6 +289,30 @@ async function approveTransfer(transferId, adminId, adminNote, requestId) {
   emitSocketEvent('transfer:update', 'admin_room', { transferId, urc: updated.urc, status: 'APPROVED' });
 
   logger.info({ msg: 'Transfer approved', transferId, adminId, requestId });
+
+  try {
+    const { emitEvent } = require('./intelligence/canonicalEventService');
+    await emitEvent({
+      transferId,
+      urc: updated.urc,
+      eventType: 'approved',
+      sourceSystem: 'core',
+      actorId: adminId,
+      actorRole: admin?.role || 'admin',
+      amount: updated.sendAmount,
+      currency: updated.sendCurrency,
+    });
+    await emitEvent({
+      transferId,
+      urc: updated.urc,
+      eventType: 'payout_initiated',
+      sourceSystem: 'core',
+      actorId: adminId,
+      amount: updated.recvAmount,
+      currency: updated.recvCurrency,
+    });
+  } catch (_) { /* non-critical */ }
+
   return updated;
 }
 
