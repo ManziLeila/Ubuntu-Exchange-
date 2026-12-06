@@ -84,54 +84,89 @@ router.put('/users/:id/status', authenticate, authorize(ROLES.ADMIN), async (req
   } catch (err) { next(err); }
 });
 
+async function softDeleteUser(userId, actor) {
+  if (userId === actor.id) {
+    const err = new Error('Cannot delete your own account');
+    err.status = 400;
+    throw err;
+  }
+
+  const existing = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, name: true, email: true, role: true, status: true },
+  });
+  if (!existing || existing.status === 'deleted') {
+    const err = new Error('User not found');
+    err.status = 404;
+    throw err;
+  }
+
+  const user = await prisma.user.update({
+    where: { id: userId },
+    data: {
+      status: 'deleted',
+      email: `deleted+${userId}@removed.local`,
+      name: 'Removed User',
+      msisdn: null,
+      passwordHash: null,
+      googleId: null,
+      resetToken: null,
+      resetTokenExpiresAt: null,
+      loginAttempts: 0,
+      lockedUntil: null,
+    },
+    select: { id: true, status: true },
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      entityType: 'user',
+      entityId: existing.id,
+      action: 'user_deleted',
+      actorId: actor.id,
+      actorRole: actor.role,
+      payload: {
+        previousEmail: existing.email,
+        previousName: existing.name,
+        previousRole: existing.role,
+      },
+    },
+  });
+
+  return user;
+}
+
 /** Soft-delete user: revoke access, free email/google for re-registration, keep transfer history */
 router.delete('/users/:id', authenticate, authorize(ROLES.ADMIN), async (req, res, next) => {
   try {
-    if (req.params.id === req.user.id) {
-      return res.status(400).json({ error: 'Cannot delete your own account' });
-    }
-
-    const existing = await prisma.user.findUnique({
-      where: { id: req.params.id },
-      select: { id: true, name: true, email: true, role: true, status: true },
-    });
-    if (!existing || existing.status === 'deleted') {
-      return res.status(404).json({ error: 'User not found' });
-    }
-
-    const user = await prisma.user.update({
-      where: { id: req.params.id },
-      data: {
-        status: 'deleted',
-        email: `deleted+${req.params.id}@removed.local`,
-        name: 'Removed User',
-        msisdn: null,
-        passwordHash: null,
-        googleId: null,
-        resetToken: null,
-        resetTokenExpiresAt: null,
-        loginAttempts: 0,
-        lockedUntil: null,
-      },
-      select: { id: true, status: true },
-    });
-
-    await prisma.auditLog.create({
-      data: {
-        entityType: 'user',
-        entityId: existing.id,
-        action: 'user_deleted',
-        actorId: req.user.id,
-        actorRole: req.user.role,
-        payload: {
-          previousEmail: existing.email,
-          previousName: existing.name,
-          previousRole: existing.role,
-        },
-      },
-    });
-
+    const user = await softDeleteUser(req.params.id, req.user);
     res.json({ ok: true, user });
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
+    next(err);
+  }
+});
+
+/** Bulk soft-delete users */
+router.post('/users/bulk-delete', authenticate, authorize(ROLES.ADMIN), async (req, res, next) => {
+  try {
+    const ids = Array.isArray(req.body?.ids) ? [...new Set(req.body.ids.filter(Boolean))] : [];
+    if (!ids.length) return res.status(400).json({ error: 'ids array is required' });
+    if (ids.length > 100) return res.status(400).json({ error: 'Maximum 100 users per request' });
+
+    const deleted = [];
+    const skipped = [];
+
+    for (const id of ids) {
+      try {
+        await softDeleteUser(id, req.user);
+        deleted.push(id);
+      } catch (err) {
+        skipped.push({ id, error: err.message || 'Failed' });
+      }
+    }
+
+    res.json({ ok: true, deleted: deleted.length, skipped });
   } catch (err) { next(err); }
 });
 
