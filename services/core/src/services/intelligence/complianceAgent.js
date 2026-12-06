@@ -47,9 +47,8 @@ async function summariseKycCase(applicationId, { actorId } = {}) {
       `KYC case for ${app.user?.name || app.userId} is ${app.status}.`,
       missing.length ? `Missing documents: ${missing.join(', ')}.` : 'Core document set present.',
       aml[0] ? `Latest AML screen: ${aml[0].status} (score ${aml[0].riskScore}).` : 'No AML screen on file.',
-      'AI recommendation only — MLRO must approve/reject; agent cannot clear sanctions or file STR.',
+      'Requires compliance officer review before any decision.',
     ].join(' '),
-    prohibitionsHonoured: true,
   };
 
   const proposal = await createProposal({
