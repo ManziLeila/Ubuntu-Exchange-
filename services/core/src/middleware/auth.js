@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const logger = require('../utils/logger');
+const prisma = require('../utils/prisma');
 
 /**
  * Middleware: verify end-user JWT (Authorization: Bearer <token>)
@@ -72,19 +73,33 @@ const INTELLIGENCE_ROLES = [
 
 /**
  * Middleware: require approved KYC before allowing sensitive operations.
- * Reads from a Redis cache key `kyc:approved:{userId}` set at KYC approval.
- * Skips check in development if KYC_REQUIRED=false env var is set.
+ * Source of truth is the KYC application row in Postgres (not Redis).
+ * Set KYC_REQUIRED=false only for local demos.
  */
-function requireKyc(req, res, next) {
-  if (process.env.KYC_REQUIRED === 'false') return next();
-  if (!req.user) return res.status(401).json({ error: 'Unauthenticated' });
-  if (req.user.role !== ROLES.CLIENT) return next();
-  const redis = req.app.locals.redis;
-  if (!redis) return next();
-  redis.get(`kyc:approved:${req.user.id}`).then(val => {
-    if (!val) return res.status(403).json({ error: 'KYC verification required before sending money', code: 'KYC_REQUIRED' });
-    next();
-  }).catch(() => next()); // fail open — KYC check is best-effort
+async function requireKyc(req, res, next) {
+  try {
+    if (process.env.KYC_REQUIRED === 'false') return next();
+    if (!req.user) return res.status(401).json({ error: 'Unauthenticated' });
+    // Staff roles are not subject to client KYC
+    if (req.user.role !== ROLES.CLIENT) return next();
+
+    const app = await prisma.kycApplication.findUnique({
+      where: { userId: req.user.id },
+      select: { status: true },
+    });
+
+    if (!app || app.status !== 'APPROVED') {
+      return res.status(403).json({
+        error: 'KYC verification required before sending money. Submit documents and wait for admin approval.',
+        code: 'KYC_REQUIRED',
+        kycStatus: app?.status || 'NOT_STARTED',
+      });
+    }
+    return next();
+  } catch (err) {
+    logger.error({ msg: 'requireKyc failed', error: err.message });
+    return res.status(503).json({ error: 'Unable to verify KYC status', code: 'KYC_CHECK_FAILED' });
+  }
 }
 
 module.exports = { authenticate, authorize, authenticateService, ROLES, INTELLIGENCE_ROLES, requireKyc };

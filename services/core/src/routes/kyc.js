@@ -50,7 +50,7 @@ router.get('/status', authenticate, async (req, res, next) => {
 // Client: list own KYC documents
 router.get('/documents', authenticate, async (req, res, next) => {
   try {
-    const { prisma } = require('../utils/prisma');
+    const prisma = require('../utils/prisma');
     const docs = await prisma.kycDocument.findMany({
       where: { userId: req.user.id },
       orderBy: { createdAt: 'desc' },

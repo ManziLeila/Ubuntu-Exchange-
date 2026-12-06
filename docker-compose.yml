@@ -55,7 +55,7 @@ services:
       REDIS_URL: redis://redis:6379
       SOCKET_ENABLED: "true"
       SWAGGER_ENABLED: "true"
-      KYC_REQUIRED: "false"
+      KYC_REQUIRED: "true"
       PAYMENT_PROVIDER: "mock_momo"
       KYC_PROVIDER: "mock_smile"
       AML_PROVIDER: "mock_complyadv"

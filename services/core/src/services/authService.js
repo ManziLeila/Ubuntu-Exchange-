@@ -277,6 +277,7 @@ async function googleAuth(idToken, requestId) {
   let user = await prisma.user.findFirst({
     where: { OR: [{ googleId }, { email }] },
   });
+  let isNewUser = false;
 
   if (user) {
     // Link googleId if they previously registered with email
@@ -292,12 +293,17 @@ async function googleAuth(idToken, requestId) {
       throw err;
     }
   } else {
-    // New user — create account
+    // New Google user: email is verified by Google so account can sign in,
+    // but they remain ungated for transfers until admin approves KYC.
+    isNewUser = true;
     user = await prisma.$transaction(async (tx) => {
       const u = await tx.user.create({
         data: { email, name, googleId, role: 'client', status: 'active' },
       });
       await tx.clientWallet.create({ data: { userId: u.id, currency: 'RWF' } });
+      await tx.kycApplication.create({
+        data: { userId: u.id, status: 'PENDING' },
+      });
       await tx.auditLog.create({
         data: {
           entityType: 'user', entityId: u.id, action: 'register_google',
@@ -315,11 +321,22 @@ async function googleAuth(idToken, requestId) {
       idempotency_key: `welcome_${user.id}`,
     });
 
-    logger.info({ msg: 'User registered via Google', userId: user.id, requestId });
+    logger.info({ msg: 'User registered via Google (KYC pending)', userId: user.id, requestId });
   }
 
+  const kyc = await prisma.kycApplication.findUnique({
+    where: { userId: user.id },
+    select: { status: true },
+  });
+
   const tokens = generateTokens(user);
-  return { user: sanitizeUser(user), ...tokens };
+  return {
+    user: sanitizeUser(user),
+    ...tokens,
+    isNewUser,
+    kycStatus: kyc?.status || 'NOT_STARTED',
+    kycRequired: user.role === 'client' && kyc?.status !== 'APPROVED',
+  };
 }
 
 module.exports = { register, login, googleAuth, refreshToken, forgotPassword, resetPassword, verifyEmail, resendVerificationOtp };

@@ -222,11 +222,10 @@ async function reviewApplication(applicationId, reviewerId, decision, notes, rej
     include: { user: true },
   });
 
-  // Cache approval in Redis for requireKyc middleware
-  if (decision === 'APPROVED') {
+  // Optional Redis cache (requireKyc uses DB as source of truth)
+  if (decision === 'APPROVED' && global.redis) {
     try {
-      const redis = require('../utils/prisma').redis || global.redis;
-      if (redis) await redis.set(`kyc:approved:${app.userId}`, '1', 'EX', 60 * 60 * 24 * 365);
+      await global.redis.set(`kyc:approved:${app.userId}`, '1', 'EX', 60 * 60 * 24 * 365);
     } catch (e) { /* non-critical */ }
   }
 
