@@ -109,8 +109,10 @@ async function login(email, password, requestId) {
     throw err;
   }
 
-  if (user.status === 'suspended') {
-    const err = new Error('Account suspended. Please contact support.');
+  if (user.status === 'suspended' || user.status === 'deleted') {
+    const err = new Error(user.status === 'deleted'
+      ? 'Account no longer exists. Please contact support.'
+      : 'Account suspended. Please contact support.');
     err.status = 403;
     throw err;
   }
@@ -138,7 +140,7 @@ async function refreshToken(refreshToken) {
   try {
     const payload = jwt.verify(refreshToken, process.env.JWT_REFRESH_SECRET);
     const user = await prisma.user.findUnique({ where: { id: payload.sub } });
-    if (!user || user.status === 'suspended') {
+    if (!user || user.status === 'suspended' || user.status === 'deleted') {
       throw new Error('User not found or suspended');
     }
     return generateTokens(user);
@@ -284,8 +286,8 @@ async function googleAuth(idToken, requestId) {
         data: { googleId },
       });
     }
-    if (user.status === 'suspended') {
-      const err = new Error('Account suspended');
+    if (user.status === 'suspended' || user.status === 'deleted') {
+      const err = new Error(user.status === 'deleted' ? 'Account no longer exists' : 'Account suspended');
       err.status = 403;
       throw err;
     }

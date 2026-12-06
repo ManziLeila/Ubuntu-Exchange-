@@ -28,7 +28,7 @@ router.get('/users', authenticate, authorize(ROLES.ADMIN), async (req, res, next
   try {
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 20;
-    const where = {};
+    const where = { status: { not: 'deleted' } };
     if (req.query.role) where.role = req.query.role;
     if (req.query.status) where.status = req.query.status;
     if (req.query.search) {
@@ -81,6 +81,57 @@ router.put('/users/:id/status', authenticate, authorize(ROLES.ADMIN), async (req
       select: { id: true, name: true, email: true, status: true },
     });
     res.json(user);
+  } catch (err) { next(err); }
+});
+
+/** Soft-delete user: revoke access, free email/google for re-registration, keep transfer history */
+router.delete('/users/:id', authenticate, authorize(ROLES.ADMIN), async (req, res, next) => {
+  try {
+    if (req.params.id === req.user.id) {
+      return res.status(400).json({ error: 'Cannot delete your own account' });
+    }
+
+    const existing = await prisma.user.findUnique({
+      where: { id: req.params.id },
+      select: { id: true, name: true, email: true, role: true, status: true },
+    });
+    if (!existing || existing.status === 'deleted') {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const user = await prisma.user.update({
+      where: { id: req.params.id },
+      data: {
+        status: 'deleted',
+        email: `deleted+${req.params.id}@removed.local`,
+        name: 'Removed User',
+        msisdn: null,
+        passwordHash: null,
+        googleId: null,
+        resetToken: null,
+        resetTokenExpiresAt: null,
+        loginAttempts: 0,
+        lockedUntil: null,
+      },
+      select: { id: true, status: true },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        entityType: 'user',
+        entityId: existing.id,
+        action: 'user_deleted',
+        actorId: req.user.id,
+        actorRole: req.user.role,
+        payload: {
+          previousEmail: existing.email,
+          previousName: existing.name,
+          previousRole: existing.role,
+        },
+      },
+    });
+
+    res.json({ ok: true, user });
   } catch (err) { next(err); }
 });
 
